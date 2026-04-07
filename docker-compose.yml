@@ -1,0 +1,143 @@
+version: '3.8'
+
+services:
+
+  # ----- BASES DE DATOS -----
+
+  oracle-db:
+    image: container-registry.oracle.com/database/express:21.3.0-xe
+    container_name: oracle-db
+    ports:
+      - "1522:1521"
+    environment:
+      - ORACLE_PWD=enucom
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    networks:
+      - hotel-network
+
+  mysql-db:
+    image: mysql:8.0
+    container_name: mysql-db
+    ports:
+      - "3307:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=
+      - MYSQL_ALLOW_EMPTY_PASSWORD=yes
+      - MYSQL_DATABASE=RESERVACIONES_DB
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - hotel-network
+
+  # ----- DISCOVERY SERVER -----
+
+  discovery-server:
+    build:
+      context: ./DiscoveryServer
+      dockerfile: Dockerfile
+    container_name: discovery-server
+    ports:
+      - "8761:8761"
+    networks:
+      - hotel-network
+    # Arranca despues de las bases de datos
+    depends_on:
+      - oracle-db
+      - mysql-db
+
+  # ----- MICROSERVICIOS -----
+
+  ms-huespedes:
+    build:
+      context: ./MS-HUESPEDES
+      dockerfile: Dockerfile
+    container_name: ms-huespedes
+    ports:
+      - "8081:8081"
+    networks:
+      - hotel-network
+    environment:
+      # Apunta a la BD Oracle del contenedor
+      - SPRING_DATASOURCE_URL=jdbc:oracle:thin:@oracle-db:1521:XE
+      - SPRING_DATASOURCE_USERNAME=ENUCOM09
+      - SPRING_DATASOURCE_PASSWORD=enucom
+      # Apunta al Discovery Server del contenedor
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka
+    depends_on:
+      - discovery-server
+      - oracle-db
+
+  ms-habitaciones:
+    build:
+      context: ./MS-HABITACIONES
+      dockerfile: Dockerfile
+    container_name: ms-habitaciones
+    ports:
+      - "8082:8082"
+    networks:
+      - hotel-network
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:oracle:thin:@oracle-db:1521:XE
+      - SPRING_DATASOURCE_USERNAME=ENUCOM09
+      - SPRING_DATASOURCE_PASSWORD=enucom
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka
+    depends_on:
+      - discovery-server
+      - oracle-db
+
+  ms-reservaciones:
+    build:
+      context: ./MS-RESERVACIONES
+      dockerfile: Dockerfile
+    container_name: ms-reservaciones
+    ports:
+      - "8080:8080"
+    networks:
+      - hotel-network
+    environment:
+      # Apunta a la BD MySQL del contenedor
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql-db:3306/RESERVACIONES_DB?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka
+      # Apunta a los microservicios por nombre de contenedor
+      - URL_HUESPEDES=http://ms-huespedes:8081/huespedes/
+      - FEIGN_CLIENT_URL=http://ms-habitaciones:8082/habitaciones
+    depends_on:
+      - discovery-server
+      - ms-huespedes
+      - ms-habitaciones
+      - mysql-db
+
+  # ----- API GATEWAY -----
+
+  gateway:
+    build:
+      context: ./Gateway
+      dockerfile: Dockerfile
+    container_name: gateway
+    ports:
+      - "9999:9999"
+    networks:
+      - hotel-network
+    environment:
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql-db:3306/GATEWAY_DB?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=
+    depends_on:
+      - discovery-server
+      - ms-huespedes
+      - ms-habitaciones
+      - ms-reservaciones
+
+# ----- REDES -----
+networks:
+  hotel-network:
+    driver: bridge
+
+# ----- VOLUMENES -----
+volumes:
+  oracle-data:
+  mysql-data:

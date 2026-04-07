@@ -1,0 +1,21 @@
+# Carpeta de configuracion de Eclipse — no debe subirse
+.metadata/
+
+# Archivos compilados
+*/target/
+
+# Archivos de Eclipse por proyecto
+**/.settings/
+**/.classpath
+**/.project
+**/.factorypath
+
+# Archivos de Maven
+**/.mvn/wrapper/maven-wrapper.jar
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
